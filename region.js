@@ -1,6 +1,6 @@
 'use strict';
 (()=>{
-const $=(id)=>document.getElementById(id), stage=document.querySelector('.stage'), side=document.querySelector('.side');
+const $=(id)=>document.getElementById(id), stage=document.querySelector('.stage');
 const categories={
  road:['道路',['road-names-hit','roads-major','roads-minor','roads-path']],
  resource:['資源',['poi-data','poi-vector','parks']],
@@ -23,12 +23,13 @@ const bounds={
  local:[[120.5532,23.8570],[120.6004,23.8950]]
 };
 const maxBounds=[[120.510,23.814],[120.639,23.938]];
-let area='city',active=null,mode='plan',selected=null,map,loaded=false,hadData=false;
+let area='city',selected=null,map,loaded=false,hadData=false,legendKey='';
+const live=new Set(['road','cafe','water','transport','zone']);
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 const sourceRoot=new URL('./',location.href);
 function status(txt){const n=$('map-message');n.textContent=txt;n.hidden=!txt;}
 function fit(){
- if(!map||mode!=='plan')return;
+ if(!map)return;
  const m=stage.clientWidth<570;
  const p=m?{top:30,left:13,right:16,bottom:30}:{top:48,left:36,right:38,bottom:45};
  map.fitBounds(bounds[area],{padding:p,duration:reduce.matches?0:500,maxZoom:16.6,essential:false});
@@ -42,7 +43,7 @@ function fmt(p,f){
   if(check(['rail','railway','station','halt','bus','bus_stop','bicycle_rental','bike','public_transport','bus_station','subway']))return 'transport';
   return 'resource';
  }
- if(f.layer.id==='parks')return active==='resource'?'resource':'zone';
+ if(f.layer.id==='parks')return live.has('zone')?'zone':'resource';
  return Object.keys(categories).find(k=>categories[k][1].includes(f.layer.id))||null;
 }
 function geoAnchor(geom,evt){
@@ -60,63 +61,99 @@ function geoAnchor(geom,evt){
  const ll=map.unproject(best[1]);return [ll.lng,ll.lat];
 }
 function colorPositions(){
- for(const b of document.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(active===b.dataset.kind));
+ for(const b of document.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(live.has(b.dataset.kind)));
  $('city').setAttribute('aria-pressed',String(area==='city'));$('local').setAttribute('aria-pressed',String(area==='local'));
- $('plan').setAttribute('aria-pressed','true');
+}
+function shutMenus(){for(const d of [ $('layers-menu'), $('sources') ])d.open=false;}
+function updateLegend(){
+ if(!loaded)return;
+ const legend=$('live-legend'), has=new Set();
+ const ids=[...new Set(Object.values(categories).flatMap(g=>g[1]))].filter(id=>map.getLayer(id)&&!id.endsWith('-hit')&&map.getLayoutProperty(id,'visibility')!=='none');
+ if(ids.length)for(const f of map.queryRenderedFeatures({layers:ids})){
+  const k=fmt(f.properties||{},f);
+  if(k&&live.has(k))has.add(k);
+ }
+ const rows=Object.keys(categories).filter(k=>has.has(k)),key=rows.join('|');
+ legend.hidden=!rows.length;
+ if(legendKey===key)return;
+ legendKey=key;
+ legend.replaceChildren(...rows.map(k=>{
+  const row=document.createElement('span');row.className='legend-item';row.dataset.kind=k;row.setAttribute('role','listitem');
+  const sw=document.createElement('i');sw.className='legend-swatch';sw.setAttribute('aria-hidden','true');
+  row.append(sw,document.createTextNode(categories[k][0]));return row;
+ }));
 }
 function updateLeader(){
- const path=$('leader').querySelector('path'), dot=$('leader').querySelector('circle'),rect=stage.getBoundingClientRect();
- if(!selected||mode!=='plan'||!map){path.removeAttribute('d');dot.removeAttribute('cx');dot.style.display='none';return;}
- const p=map.project(selected.anchor),w=rect.width,h=rect.height;
- if(p.x<0||p.x>w||p.y<0||p.y>h){path.removeAttribute('d');dot.style.display='none';return;}
- const box=$('readout').getBoundingClientRect(), mobile=matchMedia('(max-width:740px)').matches;
- const clamp=(x,l,u)=>Math.max(l,Math.min(u,x));
- let d;
- if(mobile){const tx=clamp((box.right+box.left)/2-rect.left,14,w-18), bend=Math.max(0,p.y-Math.min(32,p.y/2));d='M '+p.x+' '+p.y+' L '+p.x+' '+bend+' L '+tx+' 0';}
- else{const ty=clamp((box.top+box.bottom)/2-rect.top,14,h-18), bend=Math.min(75,p.x*.52);d='M '+p.x+' '+p.y+' H '+bend+' L 0 '+ty;}
+ const path=$('leader').querySelector('path'),dot=$('leader').querySelector('circle'),card=$('readout'),w=stage.clientWidth,h=stage.clientHeight;
+ if(!selected||!map){path.removeAttribute('d');dot.style.display='none';card.hidden=true;return;}
+ const p=map.project(selected.anchor), off=p.x<0||p.x>w||p.y<0||p.y>h;
+ if(off){path.removeAttribute('d');dot.style.display='none';card.hidden=true;return;}
+ card.hidden=false;
+ const margin=w<550?9:16, navReserve=p.y>h-145?41:0;
+ const cw=card.offsetWidth,ch=card.offsetHeight;
+ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+ let x,y,ex,ey;
+ if(w>520&&p.x+cw+65<=w-navReserve){
+  x=clamp(p.x+58,margin,w-cw-margin-navReserve);y=clamp(p.y-45,59,h-ch-29);ex=x;ey=y+Math.min(22,ch/2);
+ }else if(w>520&&p.x>cw+75){
+  x=clamp(p.x-cw-58,margin,w-cw-margin-navReserve);y=clamp(p.y-45,59,h-ch-29);ex=x+cw;ey=y+Math.min(22,ch/2);
+ }else{
+  x=clamp(p.x-cw*.45,margin,w-cw-margin);
+  const above=p.y>ch+94;
+  y=clamp(above?p.y-ch-37:p.y+36,57,h-ch-140);
+  ex=clamp(p.x,x+13,x+cw-13);ey=above?y+ch:y;
+ }
+ card.style.left=x+'px';card.style.top=y+'px';
+ const bend=(p.x+ex)*.5;
+ const d=Math.abs(p.x-ex)>28?'M '+p.x+' '+p.y+' H '+bend+' L '+ex+' '+ey:'M '+p.x+' '+p.y+' L '+ex+' '+ey;
  path.setAttribute('d',d);dot.style.display='';dot.setAttribute('cx',p.x);dot.setAttribute('cy',p.y);
 }
 function display(row){
  selected=row;
- $('readout').classList.toggle('selected',!!row);$('clear').hidden=!row;
- $('kind-label').textContent=row?categories[row.kind][0]:(active?categories[active][0]:'地圖解說');
- $('feature-title').hidden=!row;$('feature-link').hidden=!row;
- $('feature-title').textContent=row?.name||'';
- $('feature-description').textContent=row?[row.hint,descriptions[row.kind]].filter(Boolean).join('。'):(active?'點選地圖上的'+categories[active][0]+'查看資料。':'點選地圖上的線、點或色塊，查看單筆資訊。');
+ $('readout').hidden=!row;
  if(row){
-  const coords=row.anchor, osmid=row.properties.osm_id, osmt=row.properties.osm_type;
+  $('kind-label').textContent=categories[row.kind][0];
+  $('feature-title').textContent=row.name;
+  $('feature-description').textContent=[row.hint,descriptions[row.kind]].filter(Boolean).join('。');
+  const coords=row.anchor,osmid=row.properties.osm_id,osmt=row.properties.osm_type;
   $('feature-link').href=osmid&&['node','way','relation'].includes(osmt)?
    'https://www.openstreetmap.org/'+osmt+'/'+encodeURIComponent(osmid):
    'https://www.openstreetmap.org/?mlat='+coords[1].toFixed(6)+'&mlon='+coords[0].toFixed(6)+'#map=17/'+coords[1].toFixed(6)+'/'+coords[0].toFixed(6);
  }
- requestAnimationFrame(updateLeader);
+ updateLeader();
+}
+function syncLayers(){
+ if(!loaded)return;
+ const layers={road:['roads-path','roads-casing','roads-minor','roads-major-casing','roads-major','road-names-hit'],
+ water:['water-fill','water-lines','water-names-hit'],transport:['rail-lines','rail-ties'],zone:['zones','landcover']};
+ const visible=(id,on)=>{if(map.getLayer(id))map.setLayoutProperty(id,'visibility',on?'visible':'none');};
+ for(const [k,ids] of Object.entries(layers))for(const id of ids)visible(id,live.has(k));
+ visible('parks',live.has('zone')||live.has('resource'));
+ const types=[...(live.has('cafe')?['cafe']:[]),...(live.has('transport')?['rail','bus','bike']:[]),...(live.has('resource')?['park','public']:[])];
+ if(map.getLayer('poi-data')){
+  visible('poi-data',types.length!==0);
+  map.setFilter('poi-data',['all',['in',['get','kind'],['literal',types]],
+    ['any',['in',['get','kind'],['literal',['cafe','rail']]],['>=',['zoom'],12.2]]]);
+ }
+ if(map.getLayer('poi-vector')){
+  visible('poi-vector',types.length!==0);
+ }
+ updateLegend();
 }
 function setFilter(k){
- active=active===k?null:k;colorPositions();display(null);
- if(!loaded)return;
- // Keep the map legible while emphasizing only the selected family.
- for(const [layer,property,regular,faded] of [
-  ['zones','fill-opacity',.63,.25],['landcover','fill-opacity',.60,.30],['parks','fill-opacity',.63,.30],
-  ['water-fill','fill-opacity',1,.43],['water-lines','line-opacity',1,.47],
-  ['roads-major','line-opacity',1,.70],['roads-minor','line-opacity',1,.65],['roads-path','line-opacity',.95,.64],['rail-lines','line-opacity',1,.52],['rail-ties','line-opacity',1,.45],
-  ['poi-data','circle-opacity',1,.62],['poi-vector','circle-opacity',1,.62]
- ])if(map.getLayer(layer))map.setPaintProperty(layer,property,active&&!categories[active][1].includes(layer)&&!(active==='transport'&&layer==='rail-ties')?faded:regular);
- for(const name of ['poi-data','poi-vector'])if(map.getLayer(name)){
-  const layer=map.getLayer(name), base=name==='poi-data'?null:rawFilters[name];
-  const property=name==='poi-data'?'kind':'subclass';
-  const subset=active==='cafe'?['cafe']:active==='transport'?['rail','railway','station','halt','bus','bus_stop','bicycle_rental','bike','public_transport','bus_station','subway']:active==='resource'?['public','park','library','townhall','community_centre','parking','hospital','police','fire_station','post','post_office','sports_centre','viewpoint','museum','attraction']:null;
-  const selector=subset?['any',['in',['get',property],['literal',subset]],['in',['get','class'],['literal',subset]]]:name==='poi-data'?['in',['get','kind'],['literal',['cafe','rail']]]:null;
-  map.setFilter(name,base&&selector?['all',base,selector]:base||selector||null);
- }
+ if(live.has(k))live.delete(k);else live.add(k);
+ if(selected?.kind===k&&!live.has(k))display(null);
+ colorPositions();syncLayers();
 }
 function choose(evt){
  if(!loaded)return;
+ shutMenus();
  const box=[[evt.point.x-9,evt.point.y-9],[evt.point.x+9,evt.point.y+9]];
  const validLayers=[...new Set(Object.values(categories).flatMap(x=>x[1]))].filter(id=>map.getLayer(id));
  const results=map.queryRenderedFeatures(box,{layers:validLayers}).map((f)=>{
   const p=f.properties||{}, kind=fmt(p,f), name=p['name:zh-Hant']||p['name:zh']||p.name||p['name:latin']||p.ref||null;
   return {f,p,kind,name};
- }).filter(a=>a.kind&&(!active||a.kind===active));
+ }).filter(a=>a.kind&&live.has(a.kind));
  const preference={cafe:10,resource:8,transport:7,water:5,road:4,zone:2};
  const strength={'poi-data':5,'poi-vector':4,'road-names-hit':3,'water-names-hit':2,'water-lines':1};
  results.sort((a,b)=>((preference[b.kind]||0)+(strength[b.f.layer.id]||0)+(b.name?1:0))-((preference[a.kind]||0)+(strength[a.f.layer.id]||0)+(a.name?1:0)));
@@ -140,20 +177,23 @@ async function init(){
   map=new maplibregl.Map({container:'base-map',style,center:[120.5768,23.876],zoom:12.3,minZoom:11,maxZoom:19,maxBounds,attributionControl:false,renderWorldCopies:false,dragRotate:false,pitchWithRotate:false,maxPitch:0});
   window.ZAODONG_MAP=map;
   map.addControl(new maplibregl.ScaleControl({maxWidth:98,unit:'metric'}),'bottom-left');
-  map.once('load',()=>{loaded=true;status('');fit();});
+  map.once('load',()=>{loaded=true;status('');syncLayers();fit();});
   map.on('sourcedata',e=>{if(e.sourceId==='osm'&&e.tile?.state==='loaded'){hadData=true;status('');}});
   map.on('error',e=>{if(!loaded&&!hadData)status('地圖未能載入，請重新整理。'); console.warn(e.error?.message||e);});
   map.on('move',updateLeader);
+  map.on('moveend',updateLegend);map.on('idle',updateLegend);
   map.on('click',choose);
-  const obs=new ResizeObserver(()=>{if(mode==='plan'){map.resize();updateLeader();}});obs.observe(stage);
-  window.ZAODONG_ATLAS={map,selection:()=>selected,bounds,mode:()=>mode,area:()=>area};
+  const obs=new ResizeObserver(()=>{map.resize();updateLeader();updateLegend();});obs.observe(stage);
+  window.ZAODONG_ATLAS={map,selection:()=>selected,bounds,mode:()=>'plan',area:()=>area,visible:()=>[...live]};
  }catch(error){status('地圖未能載入，請重新整理。');console.error(error);}
 }
-for(const k of Object.keys(bounds))$(k).onclick=()=>{area=k;display(null);colorPositions();fit();};
+for(const k of Object.keys(bounds))$(k).onclick=()=>{area=k;display(null);shutMenus();colorPositions();fit();};
 $('zoom-in').onclick=()=>map?.zoomIn({duration:reduce.matches?0:220});
 $('zoom-out').onclick=()=>map?.zoomOut({duration:reduce.matches?0:220});
 $('fit').onclick=()=>fit();
 $('clear').onclick=()=>display(null);
+for(const id of ['layers-menu','sources'])$(id).addEventListener('toggle',()=>{if($(id).open)$(id==='sources'?'layers-menu':'sources').open=false;});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){shutMenus();display(null);}});
 document.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>setFilter(b.dataset.kind));
 init();
 })();
