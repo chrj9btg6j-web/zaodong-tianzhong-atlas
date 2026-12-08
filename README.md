@@ -1,7 +1,5 @@
-# 造動｜田中現況圖譜
+# 造動｜田中自繪 3D
 
-田中高鐵周邊的現況圖譜。區域與基地採用無常駐地名的平面地圖：點選道路、交通設施、咖啡館、公共資源、地帶和水體時，才顯示引線和資料。
+[公開網站](https://chrj9btg6j-web.github.io/zaodong-tianzhong-atlas/) · [來源、公開圖層與範圍](./來源表.md)
 
-- 區域底圖：© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，由 [OpenFreeMap](https://openfreemap.org/) 向量資料提供，快照 2026-11-22；資料依 [ODbL](https://opendatacommons.org/licenses/odbl/)。
-- 區域繪圖：MapLibre GL JS，隨附其授權。圖示沿用 Lucide 開源元件。
-- 網站只有現況資料，不包含設計方案或規劃站體。
+CITY02-v08-public-01，以v08自建模型為基礎。GitHub Pages由main根目錄供應；所有引擎與模型為相對路徑。舊平面版不再部署，歷史保留。

@@ -1,0 +1,26 @@
+{
+  "version": "CITY02-v08-public-01",
+  "date": "2026-12-08",
+  "baseModel": "v08",
+  "previousPublicCommit": "1d9ffc1dcbb2075f291f9dd99468af0d11b115ee",
+  "excluded": [
+    "NLSC 三維道路轉存網格",
+    "NLSC 三維一般建物轉存網格"
+  ],
+  "fileCount": 395,
+  "totalBytes": 15978479,
+  "largest": [
+    {
+      "path": "vendor/cesium/Cesium.js",
+      "bytes": 5152160
+    },
+    {
+      "path": "資料/Blender樹木網格.json",
+      "bytes": 1999746
+    },
+    {
+      "path": "terrain-local.bin",
+      "bytes": 708964
+    }
+  ]
+}
